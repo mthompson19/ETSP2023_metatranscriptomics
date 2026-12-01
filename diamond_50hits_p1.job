@@ -1,0 +1,32 @@
+#!/bin/sh
+#SBATCH --job-name=P1_diamond_polyA_50hits
+#SBATCH --output P1_diamond_polyA_50hits_%j.out
+#SBATCH --error P1_diamond_polyA_50hits_%j.err
+#SBATCH -N 1
+#SBATCH -n 24
+#SBATCH -p defq-64core
+
+mkdir /local/mat19
+export TMPDIR=/local/mat19
+export DB=/work/mat19/database/ClusteredNR_3_2026/nr_cluster_seq
+
+# Run DIAMOND
+
+cd /work/mat19/ETSP23/polyA_RNA/all_polyA/all_annotations/
+
+for f in GH7_*.faa; do
+  base="$(basename "$f" .faa)"         # e.g. longest_orfs.part001
+  part="${base##*.}"                    # e.g. part001
+  out="${part}_50hits.m8"               # e.g. part001_50hits.m8
+
+  echo "Query: $f  ->  Out: $out"
+  diamond blastp \
+    --threads 24 --sensitive \
+    --db "$DB" -q "$f" -o "$out" \
+    --max-target-seqs 50 --evalue 1e-5 \
+    --block-size 7 --index-chunks 3 --outfmt 6
+done
+
+# optional: combine all per-part outputs
+cat part* > p1_polyA_50hits.m8
+

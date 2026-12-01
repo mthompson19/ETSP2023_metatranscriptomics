@@ -1,0 +1,68 @@
+#!/bin/bash
+##SBATCH --job-name=DNA_stats
+##SBATCH -n 18
+##SBATCH -N 1
+##SBATCH --output DNA_Stats_3.out
+##SBATCH --error DNA_Stats_3.err
+
+cd /work/mat19/jobs
+
+# File to process
+input_file="filterETSP_DNA_3.err"
+
+# Function to extract numbers and calculate percentages
+process_line() {
+    local label="$1"
+    local reads="$2"
+    local bases="$3"
+    local total_reads="$4"
+    local total_bases="$5"
+
+    # Calculate percentages
+    local reads_percent=$(awk "BEGIN {printf \"%.2f\", ($reads / $total_reads) * 100}")
+    local bases_percent=$(awk "BEGIN {printf \"%.2f\", ($bases / $total_bases) * 100}")
+
+    # Print formatted output
+    printf "%-30s %12d reads (%6.2f%%) %15d bases (%6.2f%%)\n" "$label" "$reads" "$reads_percent" "$bases" "$bases_percent"
+}
+
+# Check if the file exists
+if [ ! -f "$input_file" ]; then
+    echo "Error: File $input_file not found."
+    exit 1
+fi
+
+# Read input file and process
+while IFS= read -r line; do
+    if [[ $line =~ ^Input: ]]; then
+        read_count=$(echo "$line" | awk '{print $2}')
+        base_count=$(echo "$line" | awk '{print $4}')
+        printf "%-30s %12d reads %20d bases\n" "Input:" "$read_count" "$base_count"
+    elif [[ $line =~ ^(FTrimmed|KTrimmed|Trimmed\ by\ overlap|Total\ Removed|Result): ]]; then
+        label=$(echo "$line" | cut -d':' -f1)
+        reads=$(echo "$line" | awk '{print $3}')
+        bases=$(echo "$line" | awk '{print $5}')
+        process_line "$label:" "$reads" "$bases" "$read_count" "$base_count"
+    elif [[ $line =~ ^Unique\ 31-mers: ]]; then
+        unique_kmers=$(echo "$line" | awk '{print $3}')
+        printf "%-30s %12d\n" "Unique 31-mers:" "$unique_kmers"
+    elif [[ $line =~ ^Input\ Read\ Pairs: ]]; then
+        printf "\n%-30s %12d\n" "Input Read Pairs:" "$(echo "$line" | awk '{print $4}')"
+    elif [[ $line =~ ^Both\ Surviving: ]]; then
+        count=$(echo "$line" | awk '{print $3}')
+        percent=$(echo "$line" | awk '{gsub(/[()%]/, "", $4); print $4}')
+        printf "%-30s %12d (%6.2f%%)\n" "Both Surviving:" "$count" "$percent"
+    elif [[ $line =~ ^Forward\ Only\ Surviving: ]]; then
+        count=$(echo "$line" | awk '{print $4}')
+        percent=$(echo "$line" | awk '{gsub(/[()%]/, "", $5); print $5}')
+        printf "%-30s %12d (%6.2f%%)\n" "Forward Only Surviving:" "$count" "$percent"
+    elif [[ $line =~ ^Reverse\ Only\ Surviving: ]]; then
+        count=$(echo "$line" | awk '{print $4}')
+        percent=$(echo "$line" | awk '{gsub(/[()%]/, "", $5); print $5}')
+        printf "%-30s %12d (%6.2f%%)\n" "Reverse Only Surviving:" "$count" "$percent"
+    elif [[ $line =~ ^Dropped: ]]; then
+        count=$(echo "$line" | awk '{print $2}')
+        percent=$(echo "$line" | awk '{gsub(/[()%]/, "", $3); print $3}')
+        printf "%-30s %12d (%6.2f%%)\n" "Dropped:" "$count" "$percent"
+    fi
+done < "$input_file"

@@ -1,0 +1,20 @@
+#!/bin/bash
+#SBATCH --job-name=kofamscan_ribo0
+#SBATCH --output=kofamscan_ribo0_%j.out
+#SBATCH --error=kofamscan_ribo0_%j.err
+#SBATCH -N 1
+#SBATCH -n 32
+#SBATCH -p penglab-48core
+
+cd /work/mat19/ETSP23/ribo0_RNA/all_ribo0/
+
+
+mkdir -p /work/mat19/ETSP23/ribo0_RNA/all_ribo0/tmp
+exec_annotation \
+  --profile /work/mat19/software/kofamscan/db/profiles \
+  --ko-list /work/mat19/software/kofamscan/db/ko_list \
+  --cpu 32 \
+  --e-value 1e-5 \
+  --format detail-tsv \
+  --tmp-dir /work/mat19/ETSP23/ribo0_RNA/all_ribo0/tmp \
+  ribo0_all_500bp_TD2.faa > ribo0_kofams.tsv

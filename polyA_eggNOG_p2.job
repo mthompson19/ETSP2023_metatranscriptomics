@@ -1,0 +1,38 @@
+#!/bin/sh
+#SBATCH --job-name=p2_eggnog_polyA
+#SBATCH --output p2_eggnog_polyA_%j.out
+#SBATCH --error p2_eggnog_polyA_%j.err
+#SBATCH -N 1
+#SBATCH -n 32
+#SBATCH -p BigMem-64core
+
+mkdir /local/mat19
+export TMPDIR=/local/mat19
+
+# Run Emapper
+#source activate eggnog
+
+#change to working directory
+cd /work/mat19/ETSP23/polyA_RNA/all_polyA/all_annotations/eggnog/p2
+
+DATA_DIR="/work/mat19/database/eggnog-mapper-data"
+
+for faa in polyA_all_500bp_TD2.part*.faa; do
+    part=${faa##*.part}   # remove prefix up to ".part"
+    part=${part%.faa}     # remove suffix
+
+    # numeric comparison (handles leading zeros safely)
+    if ((10#$part < 8)); then
+        continue
+    fi
+
+    out="eggnog_polyA_part${part}"
+
+    echo "Running eggNOG-mapper on $faa -> $out"
+
+    emapper.py \
+        -i "$faa" \
+        -o "$out" \
+        --data_dir "$DATA_DIR" \
+        --cpu 32
+done

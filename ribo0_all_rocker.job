@@ -1,0 +1,36 @@
+#!/bin/sh
+#SBATCH --job-name=rocker_polyA
+#SBATCH --output rocker_polyA_%j.out
+#SBATCH --error rocker_polyA_%j.err
+#SBATCH -N 1
+#SBATCH -n 12
+#SBATCH -p penglab-48core
+
+mkdir /local/mat19
+export TMPDIR=/local/mat19
+
+#source activate blast
+# Alternatively, to use DIAMOND, use the argument "--search diamond" in ROCker
+
+
+cd /work/mat19/ETSP23/polyA_RNA/all_polyA/
+export INPUT=/work/mat19/ETSP23/polyA_RNA/all_polyA/polyA_TD2_mmseqs100_rep_seq.fasta
+export MODELS=/work/mat19/software/rocker/models
+
+# For some reason diamond stopped working. I need to figure out why. 
+
+mkdir nirK
+ROCker search -k $MODELS/NirK/NirK_cladeThau.125.rocker -i $INPUT -o ./nirK/NirK_cladeThau_rocker.txt -t 12
+ROCker search -k $MODELS/NirK/NirK_cladeIII.125.rocker -i $INPUT -o ./nirK/NirK_cladeIII_rocker.txt -t 12
+ROCker search -k $MODELS/NirK/NirK_cladeI-II.125.rocker -i $INPUT -o ./nirK/NirK_cladeI-II_rocker.txt -t 12
+
+mkdir narG
+ROCker search -k $MODELS/NarG_NxrA/NarG_NxrA.125.rocker -i $INPUT -o ./narG/NarG_NxrA_rocker.txt -t 12
+
+ROCker search -k $MODELS/NarG/NarG.500.rocker -i $INPUT -o ./narG/narG_500_rocker.txt -t 12
+
+mkdir norB
+ROCker search -k $MODELS/NorB/NorB.125.rocker -i $INPUT -o ./norB/norB_rocker.txt -t 12
+
+mkdir nosZ
+ROCker search -k $MODELS/NosZ/NosZ_v2.125.rocker -i $INPUT -o ./nosZ/nosZ_rocker.txt -t 12

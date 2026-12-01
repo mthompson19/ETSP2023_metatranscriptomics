@@ -1,0 +1,45 @@
+#!/bin/sh
+#SBATCH --job-name=polya_SortMeRNA
+#SBATCH --output polya_SortMeRNA_%j.out
+#SBATCH --error polya_SortMeRNA_%j.err
+#SBATCH -N 1
+#SBATCH -n 24
+#SBATCH -p penglab-48core
+
+# Define directories and reference database
+cd /work/mat19/ETSP23/polyA_RNA/filtered_reads || exit
+
+REF_sensitive="/work/mat19/database/rRNA_databases_v4/smr_v4.3_sensitive_db_rfam_seeds.fasta"
+
+# Loop through all forward paired files
+for forward_file in *_forward_paired.fq.gz; do
+  # Extract the base sample name
+  sample_name="${forward_file%_forward_paired.fq.gz}"
+
+  # Define reverse file and working directory
+  reverse_file="${sample_name}_reverse_paired.fq.gz"
+  WORK="/work/mat19/ETSP23/polyA_RNA/filtered_reads/${sample_name}"
+
+  # Create the working directory
+  mkdir -p "$WORK"
+
+  # Run SortMeRNA
+   sortmerna \
+    --ref "$REF_sensitive" \
+    --workdir "$WORK" \
+    -threads 24 \
+    -m 96000 \
+    -blast 1 \
+    -e 1e-3 \
+    -sam \
+    -fastx \
+    --other "$WORK/other" \
+    --reads "$PWD/$forward_file" \
+    --reads "$PWD/$reverse_file" \
+    --paired_out
+
+
+  # Print message upon completion
+  echo "Finished processing sample: $sample_name"
+done
+

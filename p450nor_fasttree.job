@@ -1,0 +1,16 @@
+#!/bin/bash
+#SBATCH --job-name=fasttree50_ETSP
+#SBATCH --output=fasttree50_ETSP_%j.out
+#SBATCH --error=fasttree50_ETSP_%j.err
+#SBATCH -N 1
+#SBATCH -n 16
+#SBATCH -p penglab-48core
+
+
+cd /work/mat19/ETSP23/ribo0_RNA/all_ribo0/hmmer_rocker_interpro_eggnog/p450nor_BL/
+
+
+
+FastTree -lg -gamma -spr 4 -mlacc 2 -slownni \
+   p540nor_higgins_ETSP23_all_aligned_trimmed_unique.faa\
+  > p450nor_all_fasttree.tree

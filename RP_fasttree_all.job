@@ -1,0 +1,27 @@
+#!/bin/bash
+#SBATCH --job-name=fasttree50_ETSP
+#SBATCH --output=fasttree50_ETSP_%j.out
+#SBATCH --error=fasttree50_ETSP_%j.err
+#SBATCH -N 1
+#SBATCH -n 16
+#SBATCH -p penglab-48core
+
+
+cd /work/mat19/ETSP23/polyA_RNA/all_polyA/all_annotations/RP_group_FASTAs || exit 1
+
+for gene in L40; do
+    samp="combined_${gene}_ETSP_refs80_outgroup"
+    f="${samp}_aligned_trimmed.faa"
+
+    if [ ! -f "$f" ]; then
+        echo "Missing input: $f"
+        continue
+    fi
+
+    echo "Building tree for ${gene}"
+
+    FastTree -lg -gamma -spr 4 -mlacc 2 -slownni \
+        "$f" \
+        > "${samp}_fasttree.tree" \
+        2> "${samp}_fasttree.log" || break
+done

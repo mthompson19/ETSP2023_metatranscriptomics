@@ -1,0 +1,14 @@
+#!/bin/sh
+#SBATCH --job-name=p1_interproscan
+#SBATCH --output p1_interproscan_polyA_%j.out
+#SBATCH --error p1_interproscan_polyA_%j.err
+#SBATCH -N 1
+#SBATCH -n 4
+#SBATCH -p penglab-48core
+
+cd /work/mat19/ETSP23/ribo0_RNA/all_ribo0/all_annotation
+
+for f in *MEROPS_sequences.faa; do
+  /work/mat19/software/interproscan-5.77-108.0/interproscan.sh -cpu 4 -i "$f" -dp -pa --goterms -f TSV \
+  -appl CDD,COILS,Gene3D,HAMAP,MobiDBLite,PANTHER,Pfam,PIRSF,PRINTS,SFLD,SMART,SUPERFAMILY,TIGRFAM
+done

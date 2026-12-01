@@ -1,0 +1,12 @@
+#!/bin/sh
+#SBATCH --job-name=IS_500_ribo0
+#SBATCH --output BigMem_ribo0_IS_500_%j.out
+#SBATCH --error BigMem_ribo0_IS_500_%j.err
+#SBATCH -N 1
+#SBATCH -n 24
+#SBATCH -p defq-48core
+
+cd /work/mat19/ETSP23/ribo0_RNA/coassembly/annotations/
+
+
+Rscript IS_convert.R

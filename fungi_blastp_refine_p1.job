@@ -1,0 +1,21 @@
+#!/bin/sh
+#SBATCH --job-name=p1_polyA_fungi_blast_p6
+#SBATCH --output p1_polyA_fungi_blast_p6_%j.out
+#SBATCH --error p1_polyA_fungi_blast_p6_%j.err
+#SBATCH -N 1
+#SBATCH -n 4
+#SBATCH -p penglab-48core
+
+# First update the NCBI nr database
+#cp -r /work/xuefeng/databases/NCBI_nr /work/mat19/database/
+#update_blastdb.pl --decompress nr –num_cores 24
+
+#change to working directory
+cd /work/mat19/ETSP23/polyA_RNA/fungi_NOT_chlomito.faa.split/p1
+
+# run blastp
+for f in *.faa; do
+NAME=$(basename $f .faa)
+blastp -db /work/mat19/database/NCBI_nr/nr -query $f \
+ -num_threads 4 -outfmt 6 -max_target_seqs 10 -out ${NAME}.txt
+done

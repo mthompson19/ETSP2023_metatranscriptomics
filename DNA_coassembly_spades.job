@@ -1,0 +1,21 @@
+#!/bin/sh
+#SBATCH --job-name=DNA_Co_spades
+#SBATCH --output DNA_Co_spades%j.out
+#SBATCH --error DNA_Co_spades%j.err
+#SBATCH -N 1
+#SBATCH -n 40
+#SBATCH -p BigMem-64core
+
+#change to working directory
+cd /work/mat19/ETSP23/DNA/filtered_reads/
+
+mkdir /local/mat19
+export TMPDIR=/local/mat19
+
+#generate the concatenated file for SPAdes
+cat *forward_paired.fq.gz > All_forward.fq.gz
+cat *reverse_paired.fq.gz > All_reverse.fq.gz
+
+#run spades
+/work/mat19/software/SPAdes-4.0.0-Linux/bin/spades.py --meta --only-assembler -t 40 -m 1500 -k 21,33,55,77,99,127 \
+ -1 All_forward.fq.gz -2 All_reverse.fq.gz -o ../coassembly/spades

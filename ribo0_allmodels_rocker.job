@@ -1,0 +1,39 @@
+#!/bin/sh
+#SBATCH --job-name=polyArocker_all
+#SBATCH --output=polyArocker_all_%j.out
+#SBATCH --error=polyArocker_all_%j.err
+#SBATCH -N 1
+#SBATCH -n 12
+#SBATCH -p penglab-48core
+
+# Temporary directory
+mkdir -p /local/mat19
+export TMPDIR=/local/mat19
+
+cd /work/mat19/ETSP23/polyA_RNA/all_polyA/ || exit 1
+export INPUT=/work/mat19/ETSP23/polyA_RNA/all_polyA/polyA_TD2_mmseqs100_rep_seq.fasta
+export MODELS=/work/mat19/software/rocker/models
+
+# Directory for all ROCker results
+mkdir -p rocker_results
+
+# Run every .rocker model
+find "$MODELS" -type f -name "*.rocker" | while read -r MODEL
+do
+    # Get model filename without path
+    MODELNAME=$(basename "$MODEL" .rocker)
+
+    echo "========================================"
+    echo "Running ROCker model: $MODELNAME"
+    echo "Model file: $MODEL"
+    echo "========================================"
+
+    ROCker search \
+        -k "$MODEL" \
+        -i "$INPUT" \
+        -o "./rocker_results/${MODELNAME}_rocker.txt" \
+        -t 12
+
+done
+
+echo "All ROCker models finished."

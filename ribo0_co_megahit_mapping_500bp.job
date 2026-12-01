@@ -1,0 +1,35 @@
+#!/bin/sh
+#SBATCH --job-name=500bp_mapping
+#SBATCH --output 500bp_mapping_%j.out
+#SBATCH --error 500bp_mapping_%j.err
+#SBATCH -N 1
+#SBATCH -n 40
+#SBATCH -p defq-64core
+
+#change to working directory
+cd /work/mat19/ETSP23/ribo0_RNA/coassembly/
+
+# Remove contigs smaller than 500 bp in size
+#reformat.sh in=final.contigs.fa out=final.contigs_500bp.fa minlength=500
+
+#map reads using bowtie2 installed locally
+bowtie2-build --threads 40 -f TD2.from_lca.exact.cds ./map/TD2_500bp_LCA_mapping
+
+#sort the contigs before mapping
+module load samtools/gcc/1.12
+samtools faidx TD2.from_lca.exact.cds
+export FAI=/work/mat19/ETSP23/ribo0_RNA/coassembly/map/TD2.from_lca.exact.cds.fai
+
+#align reads to contigs
+export INDEX=/work/mat19/ETSP23/ribo0_RNA/coassembly/map/TD2_500bp_LCA_mapping
+export WORK=/work/mat19/ETSP23/ribo0_RNA/coassembly/map/
+cd /work/mat19/ETSP23/ribo0_RNA/sortmerna
+
+for f in *; do 
+mkdir ${WORK}/$f
+bowtie2 --threads 40 -x $INDEX --interleaved $f/other.fq.gz -S ${WORK}/$f/${f}.sam
+# use samtools for format conversion
+samtools view -bt $FAI ${WORK}/$f/${f}.sam | samtools sort - -o ${WORK}/$f/${f}.sorted.bam
+samtools index ${WORK}/$f/${f}.sorted.bam
+rm ${WORK}/$f/${f}.sam #remove intermediate file
+done

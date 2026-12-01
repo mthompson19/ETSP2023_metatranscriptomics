@@ -1,0 +1,77 @@
+#!/bin/sh
+#SBATCH --job-name=ISribo0_SortMeRNA
+#SBATCH --output ISribo0_SortMeRNA_%j.out
+#SBATCH --error ISribo0_SortMeRNA_%j.err
+#SBATCH -N 1
+#SBATCH -n 12
+#SBATCH -p penglab-48core
+
+# Define directories and reference database
+cd /work/mat19/ETSP23/ribo0_RNA/sortmerna/IS/other || exit
+
+REF_sensitive="/work/mat19/database/ERCC_SpikeIn/ERCC_Seqs_reform.fasta"
+
+# Loop through all forward paired files
+for other_file in *_other.fq.gz; do
+  # Extract the base sample name
+  sample_name="${other_file%_other.fq.gz}"
+
+  # Define reverse file and working directory
+  WORK="/work/mat19/ETSP23/ribo0_RNA/sortmerna/IS/other/${sample_name}"
+
+  # Create the working directory
+  mkdir -p "$WORK"
+
+  # Run SortMeRNA
+   sortmerna \
+    --ref "$REF_sensitive" \
+    --workdir "$WORK" \
+    -threads 12 \
+    -m 96000 \
+    -blast 1 \
+    -e 1e-3 \
+    -sam \
+    -fastx \
+    --other "$WORK/other" \
+    --reads "$PWD/$other_file" 
+
+
+  # Print message upon completion
+  echo "Finished processing sample for OTHER: $sample_name"
+done
+
+
+# Define directories and reference database
+cd /work/mat19/ETSP23/ribo0_RNA/sortmerna/IS/aligned || exit
+
+REF_sensitive="/work/mat19/database/ERCC_SpikeIn/ERCC_Seqs_reform.fasta"
+
+# Loop through all forward paired files
+for aligned_file in *_aligned.fq.gz; do
+  # Extract the base sample name
+  sample_name="${aligned_file%_aligned.fq.gz}"
+
+  # Define reverse file and working directory
+  WORK="/work/mat19/ETSP23/ribo0_RNA/sortmerna/IS/aligned/${sample_name}"
+
+  # Create the working directory
+  mkdir -p "$WORK"
+
+  # Run SortMeRNA
+   sortmerna \
+    --ref "$REF_sensitive" \
+    --workdir "$WORK" \
+    -threads 12 \
+    -m 96000 \
+    -blast 1 \
+    -e 1e-3 \
+    -sam \
+    -fastx \
+    --other "$WORK/other" \
+    --reads "$PWD/$aligned_file" 
+
+
+  # Print message upon completion
+  echo "Finished processing sample for ALIGNED: $sample_name"
+done
+

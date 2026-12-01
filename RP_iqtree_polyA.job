@@ -1,0 +1,25 @@
+#!/bin/bash
+#SBATCH --job-name=RP_iqtree_ETSP
+#SBATCH --output=RP_iqtree_ETSP_%j.out
+#SBATCH --error=RP_iqtree_ETSP_%j.err
+#SBATCH -N 1
+#SBATCH -n 8
+#SBATCH -p penglab-48core
+
+
+cd /work/mat19/ETSP23/polyA_RNA/all_polyA/all_annotations/RP_group_FASTAs || exit 1
+
+for gene in L40 L26 L6 S24; do
+    samp="combined_${gene}_ETSP_refs80_outgroup"
+    f="${samp}_aligned_trimmed.faa"
+
+    if [ ! -f "$f" ]; then
+        echo "Missing input: $f"
+        continue
+    fi
+
+    echo "Building tree for ${gene}"
+
+    iqtree2 -s  "$f" -st AA -m MFP+MERGE -b 100 -alrt 1000 --mem 164GB -T 8
+
+done

@@ -1,0 +1,16 @@
+#!/bin/bash
+#SBATCH --job-name=fasttree50_ETSP
+#SBATCH --output=fasttree50_ETSP_%j.out
+#SBATCH --error=fasttree50_ETSP_%j.err
+#SBATCH -N 1
+#SBATCH -n 16
+#SBATCH -p penglab-48core
+
+
+cd /work/mat19/ETSP23/polyA_RNA/all_polyA/all_annotations/GH7_tree/all
+
+
+
+FastTree -lg -gamma -spr 4 -mlacc 2 -slownni \
+  combined_GH7_GH16_outgroups_ETSP23_aligned_trimmed.faa \
+  > combined_GH7_GH16_outgroups_ETSP23_fasttree.tree

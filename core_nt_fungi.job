@@ -1,0 +1,25 @@
+#!/bin/sh
+#SBATCH --job-name=fungi_core_polyA
+#SBATCH --output=fungi_core_polyA_%j.out
+#SBATCH --error=fungi_core_polyA_%j.err
+#SBATCH -N 1
+#SBATCH -n 8
+#SBATCH -p penglab-48core
+
+cd /work/mat19/ETSP23/polyA_RNA/all_polyA/all_annotations/fungal_rep_seq.fasta.split/
+
+
+DB="/work/mat19/database/core_nt/core_nt"
+
+for f in *.fasta; do
+    base=$(basename "$f" .fasta)
+
+    blastn \
+        -query "$f" \
+        -db "$DB" \
+        -out "${base}.core_nt.tsv" \
+        -outfmt "6 qseqid sseqid pident length mismatch gapopen qstart qend sstart send evalue bitscore staxids sscinames" \
+        -evalue 1e-10 \
+        -max_target_seqs 25 \
+        -num_threads 24
+done

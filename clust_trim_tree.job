@@ -1,0 +1,33 @@
+#!/bin/bash
+#SBATCH --job-name=clusttrim_ETSP
+#SBATCH --output=clusttrim_ETSP_%j.out
+#SBATCH --error=clusttrim_ETSP_%j.err
+#SBATCH -N 1
+#SBATCH -n 16
+#SBATCH -p penglab-48core
+
+
+
+cd /work/mat19/ETSP23/polyA_RNA/all_polyA/all_annotations/hmmsearch_results_MSU/p450nor/
+
+for f in polyA_p450nor_plus_*.faa; do
+  [ -f "$f" ] || continue
+
+  samp=$(basename "$f" .faa)
+
+  sed '/^>/! s/\**$//' "$f" > "${samp}_nostop.faa"
+
+
+  clustalo-1.2.4-Ubuntu-x86_64 \
+    -i "${samp}_nostop.faa" \
+    -o "${samp}_aligned.faa" \
+    --outfmt=fasta \
+    --threads=16 \
+    --auto \
+    --force || break
+
+  trimal \
+    -in "${samp}_aligned.faa" \
+    -out "${samp}_aligned_trimmed.faa" \
+    -automated1 || break
+done

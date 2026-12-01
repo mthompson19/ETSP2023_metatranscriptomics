@@ -1,0 +1,25 @@
+#!/bin/sh
+#SBATCH --job-name=P1_dbcan_ribo0_all
+#SBATCH --output P1_dbcan_ribo0_all_%j.out
+#SBATCH --error P1_dbcan_ribo0_all_%j.err
+#SBATCH -N 1
+#SBATCH -n 24
+#SBATCH -p defq-64core
+
+cd /work/mat19/ETSP23/ribo0_RNA/all_ribo0/p1
+
+DB_DIR="/work/xuefeng/databases/dbcan5"
+
+for f in *.faa; do
+    base="$(basename "$f" .faa)"
+    out="dbcan5_${base}"
+
+    echo "Running dbCAN5 on $f -> $out"
+
+    run_dbcan CAZyme_annotation \
+        --input_raw_data "$f" \
+        --mode protein \
+        --output_dir "$out" \
+        --db_dir "$DB_DIR" \
+        --threads 24
+done

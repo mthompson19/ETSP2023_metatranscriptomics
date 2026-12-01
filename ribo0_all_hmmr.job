@@ -1,0 +1,42 @@
+#!/bin/sh
+#SBATCH --job-name=hmmer_polyA
+#SBATCH --output hmmer_polyA_%j.out
+#SBATCH --error hmmer_polyA_%j.err
+#SBATCH -N 1
+#SBATCH -n 12
+#SBATCH -p penglab-48core
+
+cd /work/mat19/ETSP23/polyA_RNA/all_polyA/
+# Paths (edit if needed)
+HMM_MODEL_DIR=/work/mat19/database
+PROTEINS=./polyA_all_500bp_TD2.faa
+HMM_OUTDIR=./hmmsearch_results
+CPU=12
+
+mkdir -p "$HMM_OUTDIR"
+
+# E-value cutoffs to test
+EVALS=("1e-3" "1e-5" "1e-7")
+
+for m in "$HMM_MODEL_DIR"/*.hmm "$HMM_MODEL_DIR"/*.hm; do
+  [ -e "$m" ] || continue
+  base=$(basename "$m")
+  name="${base%.*}"
+
+  for ev in "${EVALS[@]}"; do
+    outdir="$HMM_OUTDIR/${name}/E_${ev}"
+    mkdir -p "$outdir"
+
+    echo "Running hmmsearch: model=$name  E=$ev"
+
+    hmmsearch --cpu "$CPU" \
+      -E "$ev" --domE "$ev" \
+      --tblout "$outdir/${name}.tblout" \
+      --domtblout "$outdir/${name}.domtblout" \
+      -o "$outdir/${name}.full.out" \
+      "$m" "$PROTEINS"
+  done
+done
+
+echo "All hmmsearch runs complete."
+

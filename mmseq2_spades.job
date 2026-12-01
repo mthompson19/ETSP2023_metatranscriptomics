@@ -1,0 +1,36 @@
+#!/bin/sh
+#SBATCH --job-name=mmseq2_spades_test
+#SBATCH --output mmseq2_spades_test%j.out
+#SBATCH --error mmseq2_spades_test%j.err
+#SBATCH -N 1
+#SBATCH -n 24
+#SBATCH -p defq-64core
+
+# Set base directory
+BASE_DIR="/work/mat19/ETSP23/ribo0_RNA/spades/"
+
+# List 3 samples to process
+SAMPLES=("PS1-cast9-125m_S210_L004" "PS1-cast9-125m_S210_L005" "PS1-cast9-125m_S210_L006")
+
+# Loop through each sample
+for SAMPLE in "${SAMPLES[@]}"
+do
+    echo "Processing $SAMPLE..."
+
+    # Define input and output paths
+    SAMPLE_DIR="${BASE_DIR}/${SAMPLE}"
+    INPUT="${SAMPLE_DIR}/transcripts.fasta"
+
+    MMSEQS_DB="${SAMPLE_DIR}/mmseqs_db"
+    MMSEQS_TMP="${SAMPLE_DIR}/mmseqs_tmp"
+    MMSEQS_RESULT="${SAMPLE_DIR}/mmseqs_result"
+
+# Run MMseqs2
+    echo "Running MMseqs2 on ${INPUT}"
+    mmseqs createdb "$INPUT" "$MMSEQS_DB"
+    mmseqs cluster "$MMSEQS_DB" "$MMSEQS_RESULT" "$MMSEQS_TMP" --min-seq-id 0.90 -c 0.8
+    mmseqs createtsv "$MMSEQS_DB" "$MMSEQS_DB" "$MMSEQS_RESULT" "${MMSEQS_RESULT}.tsv"
+echo "Finished processing $SAMPLE."
+    echo "--------------------------------------"
+done
+

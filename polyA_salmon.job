@@ -1,0 +1,120 @@
+#!/bin/bash
+#SBATCH --job-name=salmon_500bp_mapping
+#SBATCH --output=salmon_500bp_mapping_polyA_%j.out
+#SBATCH --error=salmon_500bp_mapping_polyA_%j.err
+#SBATCH -N 1
+#SBATCH -n 32
+#SBATCH -p BigMem-64core
+#
+# -------------------- CONFIG --------------------
+WORKROOT="/work/mat19/ETSP23/polyA_RNA/all_polyA"
+READ_ROOT="/work/mat19/ETSP23/polyA_RNA/sortmerna"
+
+THREADS=32
+LIBTYPE="A"
+
+# -------------------- REFERENCES --------------------
+# Targets = CDS from TD2
+TARGETS="${WORKROOT}/polyA_TD2_mmseqs100_rep_seq.fasta"
+
+# Decoy source = broader processed sequence set
+# If you later find a better broader assembly/reference, replace this file here.
+DECOY_SOURCE="${WORKROOT}/polyA_indi_co_nr90_mmseqs_rep_seq.fasta"
+
+# Salmon index files
+SALMON_INDEX="${WORKROOT}/salmon_index_619"
+INDEX_INPUT="${WORKROOT}/salmon_index_input.fa"
+DECOYS_TXT="${WORKROOT}/salmon_decoys.txt"
+
+# Output root for quantification
+OUTROOT="${WORKROOT}/salmon_output_619"
+
+# -------------------- CHECK INPUTS --------------------
+if [ ! -s "$TARGETS" ]; then
+  echo "ERROR: missing CDS targets file: $TARGETS" >&2
+  exit 1
+fi
+
+if [ ! -s "$DECOY_SOURCE" ]; then
+  echo "ERROR: missing decoy source file: $DECOY_SOURCE" >&2
+  exit 1
+fi
+
+# -------------------- BUILD DECOY-AWARE INDEX (ONCE) --------------------
+if [ ! -f "$SALMON_INDEX/sshash.bin" ]; then
+  echo "================================================================"
+  echo "Building Salmon decoy-aware index"
+  echo "Targets     : $TARGETS"
+  echo "Decoy source : $DECOY_SOURCE"
+  echo "Index       : $SALMON_INDEX"
+  echo "================================================================"
+
+  # Create decoy names file from FASTA headers in the decoy source
+  awk '/^>/{print substr($1,2)}' "$DECOY_SOURCE" | sort -u > "$DECOYS_TXT"
+
+  # Combine targets first, then decoys
+  cat "$TARGETS" "$DECOY_SOURCE" > "$INDEX_INPUT"
+
+  salmon index \
+  -t "$INDEX_INPUT" \
+  --decoys "$DECOYS_TXT" \
+  -i "$SALMON_INDEX" \
+  -p "$THREADS" \
+  > "${WORKROOT}/salmon_index.log" 2>&1
+
+  echo "Finished building index at $(date)"
+else
+  echo "Salmon index already exists at $SALMON_INDEX"
+fi
+
+# -------------------- OUTPUT ROOT --------------------
+mkdir -p "$OUTROOT"
+
+# -------------------- QUANTIFY SAMPLES --------------------
+for SAMPLE_DIR in "$READ_ROOT"/PS*; do
+  [ -d "$SAMPLE_DIR" ] || continue
+
+  samp=$(basename "$SAMPLE_DIR")
+  R_INTERLEAVED="${SAMPLE_DIR}/other.fq.gz"
+
+  if [ ! -s "$R_INTERLEAVED" ]; then
+    echo "Skipping $samp - missing $R_INTERLEAVED"
+    continue
+  fi
+
+  SPLIT_DIR="${SAMPLE_DIR}/salmon_split"
+  OUT_DIR="${OUTROOT}/${samp}"
+  mkdir -p "$SPLIT_DIR" "$OUT_DIR"
+
+  R1="${SPLIT_DIR}/${samp}_R1.fq.gz"
+  R2="${SPLIT_DIR}/${samp}_R2.fq.gz"
+
+  echo "================================================================"
+  echo "Sample: $samp"
+  echo "Input : $R_INTERLEAVED"
+  echo "R1    : $R1"
+  echo "R2    : $R2"
+  echo "Out   : $OUT_DIR"
+  echo "================================================================"
+
+  # Split interleaved reads into paired FASTQ files
+  reformat.sh \
+    in="$R_INTERLEAVED" \
+    out1="$R1" \
+    out2="$R2" \
+    2> "${OUT_DIR}/reformat.${samp}.log"
+
+  # Salmon quantification
+  salmon quant \
+    -i "$SALMON_INDEX" \
+    -l "$LIBTYPE" \
+    -1 "$R1" \
+    -2 "$R2" \
+    --validateMappings \
+    --meta \
+    -p "$THREADS" \
+    -o "$OUT_DIR" \
+    2> "${OUT_DIR}/salmon.${samp}.log"
+
+  echo "Finished $samp at $(date)"
+done

@@ -1,0 +1,31 @@
+#!/bin/sh
+#SBATCH --job-name=p1_cdhit_polyA_spades
+#SBATCH --output p1_cdhit_spades_polyA_%j.out
+#SBATCH --error p1_cdhit_spades_polyA_%j.err
+#SBATCH -N 1
+#SBATCH -n 48
+#SBATCH -p defq-48core
+
+
+cd /work/mat19/ETSP23/polyA_RNA/cdhit_big
+
+# Loop through all *_spades_all.fasta files
+for fasta in *_All_500bp.fasta; do
+    # Remove extension for naming output
+    base="${fasta%.fasta}"
+    output="${base}_cdhit90.fasta"
+
+    echo "Running CD-HIT-EST on $fasta..."
+
+    cd-hit-est \
+        -i "$fasta" \
+        -o "$output" \
+        -c 0.90 \
+	-aS 0.90 \
+        -n 9 \
+        -T 48 \
+        -M 196000
+
+    echo "✅ CD-HIT complete for $fasta → ${output}"
+done
+

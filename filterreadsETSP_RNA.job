@@ -1,0 +1,57 @@
+#!/bin/bash
+#SBATCH --job-name=RNA_filterETSP_RNA_1
+#SBATCH -n 18
+#SBATCH -N 1
+#SBATCH --output filterETSP_RNA_3.out
+#SBATCH --error filterETSP_RNA_3.err
+#SBATCH -p defq-64core
+
+# Navigate to the destination directory for processing
+cd /work/mat19/ETSP23/RNA
+
+# Define directories
+SOURCE_DIR=/work/xuefeng/ETSP23_RNA/raw_reads
+DEST_DIR=/work/mat19/ETSP23/RNA
+ADAPTERS_DIR=/work/mat19/software/bbmap/resources/adapters.fa
+
+
+# Read sample names and copy files
+#ls $SOURCE_DIR/*_R1_001.fastq.gz | sed 's|.*/||; s|_R1_001.fastq.gz||' > sample.name
+
+
+# Loop over each sample to process
+while read -r sample; do
+    # Copy R1 and R2 files to the destination directory
+    cp "$SOURCE_DIR/${sample}_R1_001.fastq.gz" "$DEST_DIR/"
+    cp "$SOURCE_DIR/${sample}_R2_001.fastq.gz" "$DEST_DIR/"
+    
+    # Change to the destination directory
+    cd $DEST_DIR
+
+    # Unzip the copied files
+    gunzip "${sample}_R1_001.fastq.gz" "${sample}_R2_001.fastq.gz"
+
+    # Run bbduk
+    bbduk.sh in1="${sample}_R1_001.fastq" in2="${sample}_R2_001.fastq" \
+        out1="${sample}_clean_R1.fq" out2="${sample}_clean_R2.fq" \
+        ktrim=r ordered minlen=51 minlenfraction=0.33 mink=11 tbo tpe \
+        rcomp=f k=23 hdist=1 hdist2=1 ftm=5 pigz=t unpigz=t zl=4 \
+        ow=true loglog ref="$ADAPTERS_DIR"
+
+    # Run Trimmomatic
+    mkdir -p filtered_reads
+    java -jar /work/mat19/software/Trimmomatic-0.39/trimmomatic-0.39.jar PE -threads 24 \
+        "${sample}_clean_R1.fq" "${sample}_clean_R2.fq" \
+        "filtered_reads/${sample}_forward_paired.fq.gz" "filtered_reads/${sample}_forward_unpaired.fq.gz" \
+        "filtered_reads/${sample}_reverse_paired.fq.gz" "filtered_reads/${sample}_reverse_unpaired.fq.gz" \
+        ILLUMINACLIP:"$ADAPTERS_DIR":2:30:10 \
+        LEADING:3 TRAILING:3 SLIDINGWINDOW:4:15 MINLEN:100
+
+    # Remove intermediate files
+    rm "${sample}_R1_001.fastq" "${sample}_R2_001.fastq" \
+	"${sample}_R1_001.fastq.gz" "${sample}_R2_001.fastq.gz" \
+       "${sample}_clean_R1.fq" "${sample}_clean_R2.fq"
+    
+    # Change back to the original directory for the next sample
+    cd /work/mat19/ETSP23/RNA/
+done < sample.name

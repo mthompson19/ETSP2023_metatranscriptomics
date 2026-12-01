@@ -1,0 +1,21 @@
+#!/bin/bash
+#SBATCH --job-name=fastqcETSP_1
+#SBATCH -n 18
+#SBATCH -N 1
+#SBATCH --output fastQCETSP_1.out
+#SBATCH --error fastqcETSP_1.err
+#SBATCH -p penglab-48core
+
+# Navigate to the destination directory for processing
+cd /work/mat19/ETSP23/DNA/filtered_reads
+
+fastqc -o /work/mat19/ETSP23/DNA/fastQC_out/  *.fq.gz
+
+
+cd /work/mat19/ETSP23/RNA/filtered_reads
+
+fastqc -o /work/mat19/ETSP23/RNA/fastqc_out/  *.fq.gz
+
+cd /work/mat19/ETSP23/polyA_RNA/filtered_reads
+
+fastqc -o /work/mat19/ETSP23/polyA_RNA/fastq_out/  *.fq.gz

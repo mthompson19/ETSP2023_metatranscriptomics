@@ -1,0 +1,14 @@
+#!/bin/bash
+#SBATCH --job-name=p450_iqtree_ETSP
+#SBATCH --output=p450_iqtree_ETSP_%j.out
+#SBATCH --error=p450_iqtree_ETSP_%j.err
+#SBATCH -N 1
+#SBATCH -n 8
+#SBATCH -p penglab-48core
+
+
+cd /work/mat19/ETSP23/ribo0_RNA/all_ribo0/hmmer_rocker_interpro_eggnog/p450nor_BL
+
+
+iqtree2 -s p450nor_mmseqs80_higgins_trimmed_v2.faa -st AA -m MFP+MERGE -b 100 -alrt 1000 --mem 164GB -T 8
+

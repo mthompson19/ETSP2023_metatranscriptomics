@@ -1,0 +1,16 @@
+#!/bin/sh
+#SBATCH --job-name=p2_TD2_polyA
+#SBATCH --output p2_TD2_polyA_%j.out
+#SBATCH --error p2_TD2_polyA_%j.err
+#SBATCH -N 1
+#SBATCH -n 12
+#SBATCH -p BigMem-64core
+
+mkdir /local/mat19
+export TMPDIR=/local/mat19
+
+#change to working directory
+cd /work/mat19/ETSP23/polyA_RNA/polyA_PS_only.fa.split
+
+TD2.LongOrfs -t polyA_PS_only.part_002.fa --threads 12 -O TD2_default_500bp_pt2
+TD2.Predict -t polyA_PS_only.part_002.fa -O TD2_default_500bp_pt2

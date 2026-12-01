@@ -1,0 +1,430 @@
+#!/bin/bash
+#SBATCH --job-name=p1_LCA_ribo0all_ETSP
+#SBATCH --output=p1_LCA_ribo0all_ETSP_%j.out
+#SBATCH --error=p1_LCA_ribo0all_ETSP_%j.err
+#SBATCH -N 1
+#SBATCH -n 1
+#SBATCH -p penglab-48core
+
+mkdir -p /local/mat19
+export TMPDIR=/local/mat19
+
+# -----------------------------
+# Paths (adjust if needed)
+# -----------------------------
+WORKDIR=/work/mat19/ETSP23/polyA_RNA/all_polyA/all_annotations/
+TAXDIR=/work/mat19/database
+ACC2TAX=$TAXDIR/prot.accession2taxid.gz     # accession -> taxid (NCBI prot.accession2taxid; 4-col or 2-col)
+NODES=$TAXDIR/nodes.dmp                      # NCBI taxdump nodes.dmp
+NAMES=$TAXDIR/names.dmp                      # NCBI taxdump names.dmp
+
+
+# -----------------------------
+# Parameters
+# -----------------------------
+FRAC=0.90     # keep hits with bitscore >= FRAC * max(bitscore) per qseqid
+MINBITS=100    # AND bitscore >= MINBITS
+MINAA=60      # AND aligned length (m8 col 4) >= MINAA amino acids
+MAJ=0.60      # strict majority threshold (>=60%)
+MAJ_PERCENT=$(awk -v m="$MAJ" 'BEGIN{printf "%g", m*100}')
+
+cd "$WORKDIR" || { echo "Cannot cd $WORKDIR" >&2; exit 1; }
+
+# sanity
+for f in "$ACC2TAX" "$NODES" "$NAMES"; do
+  [ -s "$f" ] || { echo "ERROR: Missing required file: $f" >&2; exit 1; }
+done
+
+# pick inputs
+set -- *.m8
+if [ "$1" = "*.m8" ]; then
+  echo "No *.m8 files found in $WORKDIR" >&2
+  exit 1
+fi 
+
+echo "### 1) Per-file shrink: keep >= ${FRAC}*max, >= ${MINBITS} bits, and aligned length >= ${MINAA}; dedup subjects; write q s bits pident"
+for m8 in "$@"; do
+  # This extracts the 'part_xxx' bit from the long filename for cleaner logging
+  base=$(echo "$m8" | grep -o "part_[0-9]\+")
+  if [ -z "$base" ]; then base="${m8%.m8}"; fi
+  sorted=".$base.qsorted"
+  out_min="${base}.min90.tsv"
+
+  echo "  - sorting by qseqid: $m8"
+  LC_ALL=C sort -k1,1 "$m8" > "$sorted"
+
+  echo "  - filtering to >=${FRAC}*max & >=${MINBITS} bits & >=${MINAA} aa per qseqid; dedup subjects -> $out_min"
+  gawk -v FRAC="$FRAC" -v MINBITS="$MINBITS" -v MINAA="$MINAA" -v OFS="\t" '
+    # Expect m8 columns: 1:qseqid 2:sseqid 3:pident 4:alen ... 12:bitscore
+    function flush_block(   max,i,thr,key){
+      if(n==0) return
+      max=0
+      for(i=1;i<=n;i++) if(B[i]>max) max=B[i]
+      thr=FRAC*max
+      delete seen
+      for(i=1;i<=n;i++){
+        if(B[i] >= thr && B[i] >= MINBITS && L[i] >= MINAA){
+          key=S[i]
+          if(!(key in seen)){
+            seen[key]=1
+            # print qseqid, sseqid, bitscore, pident
+            print Q[i], S[i], B[i], P[i]
+          }
+        }
+      }
+      n=0
+    }
+    {
+      q=$1; s=$2; p=$3+0; alnlen=$4+0; b=$12+0
+      if(n==0){ cur=q }
+      if(q!=cur){ flush_block(); cur=q }
+      Q[++n]=q; S[n]=s; B[n]=b; L[n]=alnlen; P[n]=p
+    }
+    END{ flush_block() }
+  ' "$sorted" > "$out_min"
+
+  rm -f "$sorted"
+done
+
+echo "### 2) Global unique accession list (include versionless) -> kept_acc.unique"
+: > kept_acc.unique
+for tsv in *.min90.tsv; do
+  awk '{print $2; v=$2; sub(/\..*$/,"",v); if(v!=$2) print v}' "$tsv"
+done | LC_ALL=C sort -u > kept_acc.unique
+echo "  unique accessions: $(wc -l < kept_acc.unique)"
+
+echo "### 3) Subset ACC2TAX once (4-col or 2-col) -> subset.acc2tax.tsv"
+
+# Ensure LC_ALL=C for fast, consistent sorting/joining
+export LC_ALL=C
+
+echo "  - matching accessions using join (streaming)..."
+# Stream NCBI file directly into join. 
+# tail -n +2 skips the header.
+# join -1 1 -2 1 matches column 1 of kept_acc.unique to column 1 of the NCBI file.
+join -t$'\t' -1 1 -2 1 kept_acc.unique <(zcat "$ACC2TAX" | tail -n +2) \
+  | awk -F'\t' -v OFS='\t' '{print $1, $2, $3}' > subset.acc2tax.tsv
+
+[ -s subset.acc2tax.tsv ] || { echo "ERROR: subset map empty; check ACC2TAX path/format." >&2; exit 1; }
+echo "  subset map lines: $(wc -l < subset.acc2tax.tsv)"
+
+echo "### 4) Map accessions -> taxid for kept hits; create one merged mapped file"
+# We'll create per-file mapped outputs, then merge them into a single file
+: > all.min90.mapped.unsorted.tsv
+for tsv in *.min90.tsv; do
+  base="${tsv%.min90.tsv}"
+  mapped="${base}.min90.mapped.tsv"
+  echo "  - mapping: $tsv -> $mapped"
+  gawk -v OFS="\t" '
+    NR==FNR {
+      tax=$3+0; acc=$1; accv=$2
+      acc2tax[acc]=tax; acc2tax[accv]=tax
+      v=acc;  sub(/\..*$/,"",v);  if(!(v in acc2tax))  acc2tax[v]=tax
+      v=accv; sub(/\..*$/,"",v);  if(!(v in acc2tax))  acc2tax[v]=tax
+      next
+    }
+    {
+      # input columns: q s bits pident
+      q=$1; s=$2; b=$3; p=$4
+      t=acc2tax[s]
+      if(!t){ v=s; sub(/\..*$/,"",v); t=acc2tax[v] }
+      if(t) print q, s, b, p, t
+    }
+  ' subset.acc2tax.tsv "$tsv" > "$mapped"
+
+  # append to merged unsorted
+  cat "$mapped" >> all.min90.mapped.unsorted.tsv
+done
+
+# sort and deduplicate merged mapped file on q,s,taxid to avoid multiple versioned accession entries
+echo "### 4b) sort and dedupe merged mapped file -> all.min90.mapped.sorted.tsv"
+LC_ALL=C sort -k1,1 -k2,2 -k5,5 all.min90.mapped.unsorted.tsv | uniq > all.min90.mapped.sorted.tsv
+# remove the unsorted temp
+rm -f all.min90.mapped.unsorted.tsv
+
+echo "  merged mapped lines: $(wc -l < all.min90.mapped.sorted.tsv)"
+
+echo "### 5) Taxonomy annotate & majority-rule LCA on the single merged mapped file -> ribo0_lca_fixed.tsv"
+OUT_LCA="ribo0_lca_fixed.tsv"
+# The following gawk reads the single merged mapped file (expects cols: q s bits pident taxid)
+LC_ALL=C gawk -v MAJ="$MAJ" -v MAJ_PCT="$MAJ_PERCENT" -v NODES="$NODES" -v NAMES="$NAMES" -v OFS="\t" '
+  function trim(s){ sub(/^[ \t\r\n]+/, "", s); sub(/[ \t\r\n]+$/, "", s); return s }
+  function serialize(L,   out,k){ out=""; for(k in L){ out = out k"="L[k]";" } return out }
+  function lineage_of(tid,   cur,rk,nm, L){
+    if(tid in lin_cache) return lin_cache[tid]
+    delete L
+    cur = tid + 0
+    while(cur in parent){
+      rk = trank[cur]
+      if(rk != "" && rk != "no rank"){
+        nm = (cur in tname ? tname[cur] : "taxid:" cur)
+        if(!(rk in L)) L[rk] = cur SUBSEP nm
+      }
+      if(parent[cur] == cur) break
+      cur = parent[cur]
+    }
+    lin_cache[tid] = serialize(L)
+    return lin_cache[tid]
+  }
+  function ancestor_at_rank(tid, target_rank,   cur){
+    cur = tid + 0
+    while(cur in parent){
+      if(trank[cur] == target_rank) return cur
+      if(parent[cur] == cur) break
+      cur = parent[cur]
+    }
+    return 0
+  }
+  # Like ancestor_at_rank(), but treats NCBI "domain" and older "superkingdom"
+  # as the same top-level taxonomic depth. This prevents Eukaryota/Bacteria/Archaea
+  # from being missed when one taxdump uses domain and another uses superkingdom.
+  function ancestor_at_allowed_rank(tid, target_rank,   cur,target_depth){
+    target_depth = (target_rank in rank_order) ? rank_order[target_rank] : 0
+    cur = tid + 0
+    while(cur in parent){
+      if(trank[cur] == target_rank) return cur
+      if((target_rank == "domain" || target_rank == "superkingdom") && \
+         (trank[cur] == "domain" || trank[cur] == "superkingdom")) return cur
+      if(target_depth && (trank[cur] in rank_order) && rank_order[trank[cur]] <= target_depth) return cur
+      if(parent[cur] == cur) break
+      cur = parent[cur]
+    }
+    return 0
+  }
+  function is_descendant_or_self(tid, anc,   cur){
+    cur = tid + 0
+    anc = anc + 0
+    while(cur in parent){
+      if(cur == anc) return 1
+      if(parent[cur] == cur) break
+      cur = parent[cur]
+    }
+    return 0
+  }
+  function support_under(anc,   t,total){
+    total = 0
+    for(t in counts_taxid){
+      if(is_descendant_or_self(t, anc)) total += counts_taxid[t]
+    }
+    return total
+  }
+  BEGIN{
+    # populate parent and rank
+    while((getline ln < NODES) > 0){
+      split(ln, f, /\|/)
+      t = trim(f[1]); p = trim(f[2]); rk = trim(f[3])
+      if(t ~ /^[0-9]+$/ && p ~ /^[0-9]+$/){
+        parent[t+0] = p+0
+        trank[t+0]  = rk
+      }
+    }
+    close(NODES)
+    # populate names
+    while((getline ln2 < NAMES) > 0){
+      split(ln2, f2, /\|/)
+      t2 = trim(f2[1]); nm = trim(f2[2]); cls = trim(f2[4])
+      if(t2 ~ /^[0-9]+$/ && cls == "scientific name"){
+        tname[t2+0] = nm
+      }
+    }
+    close(NAMES)
+
+    # rank order mapping
+    rank_order["domain"]=1
+    rank_order["superkingdom"]=1
+    rank_order["kingdom"]=2
+    rank_order["phylum"]=3
+    rank_order["class"]=4
+    rank_order["order"]=5
+    rank_order["family"]=6
+    rank_order["genus"]=7
+    rank_order["species"]=8
+    # print header (we will print it exactly once in flush_query)
+    header_printed = 0
+  }
+
+  # helper to extract name_by map for a tid
+  function lca_lineage_names(tid,   line,n,pairs,i,kv,tn){
+    delete LCA_name_by
+    line = lineage_of(tid)
+    n = split(line, pairs, /;/)
+    for(i=1;i<=n;i++){
+      split(pairs[i], kv, /=/)
+      if(kv[1] != ""){
+        split(kv[2], tn, SUBSEP)
+        LCA_name_by[kv[1]] = tn[2]
+      }
+    }
+  }
+
+  # flush per-query; counts_taxid is a map tid -> count
+  function flush_query(   t,c,line,n,pairs,pi,kv,val,tn,i,rk,nObs,thr,best_tid,best_cnt,maxp,assigned_rank_depth,allowed_depth,ancestor_tid,allowed_rank,assigned_rank,assigned_taxid,assigned_name,support,sk,dom,cur){
+    if(cur_q == "") return
+    nObs = 0
+    for(t in counts_taxid) nObs += counts_taxid[t]
+    thr = MAJ * nObs
+
+    split("domain superkingdom kingdom phylum class order family genus species", RANKS, " ")
+    assigned_rank = "unclassified"
+    assigned_taxid = ""
+    assigned_name = ""
+    support = 0
+
+    # majority-rule per rank: choose the most specific rank meeting thr
+    for(i=1;i<=length(RANKS);i++){
+      rk = RANKS[i]
+      delete rank_counts
+      delete rank_name
+      for(t in counts_taxid){
+        c = counts_taxid[t]
+        line = lineage_of(t)
+        n = split(line, pairs, /;/)
+        val = ""
+        for(pi=1; pi<=n; pi++){
+          split(pairs[pi], kv, /=/)
+          if(kv[1] == rk){ val = kv[2]; break }
+        }
+        if(val != ""){
+          split(val, tn, SUBSEP)
+          rank_counts[tn[1]] += c
+          rank_name[tn[1]] = tn[2]
+        }
+      }
+      best_tid = ""
+      best_cnt = 0
+      for(t in rank_counts){
+        if(rank_counts[t] > best_cnt){
+          best_cnt = rank_counts[t]
+          best_tid = t
+        }
+      }
+      if(best_cnt >= thr){
+        assigned_rank = rk
+        assigned_taxid = best_tid
+        assigned_name = rank_name[best_tid]
+        support = best_cnt
+      }
+    }
+
+    # get max pident for this query
+    maxp = (cur_q in max_pident) ? max_pident[cur_q] + 0 : 0
+
+    # determine allowed deepest rank by thresholds (threshold-based)
+    if(maxp < 30){
+      # Even low-identity proteins can often be classified safely at the broad
+      # domain/superkingdom level if the retained hits strongly agree.
+      allowed_rank = "domain"
+    } else if(maxp >= 30 && maxp < 50){
+      allowed_rank = "order"
+    } else if(maxp >= 50 && maxp < 60){
+      allowed_rank = "family"
+    } else if(maxp >= 60 && maxp < 80){
+      allowed_rank = "genus"
+    } else if(maxp >= 80){
+      allowed_rank = "species"
+    } else {
+      allowed_rank = "unclassified"
+    }
+
+    # If assigned is deeper than allowed, try to find ancestor at allowed rank.
+    if(assigned_taxid != "" && allowed_rank != "unclassified"){
+      assigned_rank_depth = (assigned_rank in rank_order) ? rank_order[assigned_rank] : 0
+      allowed_depth = (allowed_rank in rank_order) ? rank_order[allowed_rank] : 0
+      if(assigned_rank_depth > allowed_depth){
+        ancestor_tid = ancestor_at_allowed_rank(assigned_taxid, allowed_rank)
+        if(ancestor_tid){
+          assigned_taxid = ancestor_tid
+          assigned_rank = allowed_rank
+          assigned_name = (ancestor_tid in tname) ? tname[ancestor_tid] : "taxid:" ancestor_tid
+          support = support_under(ancestor_tid)
+        } else {
+          # fallback: walk up until we find a rank <= allowed_depth
+          cur = assigned_taxid + 0
+          while(cur in parent){
+            if((trank[cur] in rank_order) && rank_order[trank[cur]] <= allowed_depth){
+              assigned_taxid = cur
+              assigned_rank = trank[cur]
+              assigned_name = (cur in tname) ? tname[cur] : "taxid:" cur
+              support = support_under(cur)
+              break
+            }
+            if(parent[cur] == cur) break
+            cur = parent[cur]
+          }
+        }
+      }
+    } else if(allowed_rank == "unclassified"){
+      # too-low identity: force unclassified
+      assigned_rank = "unclassified"
+      assigned_taxid = ""
+      assigned_name = ""
+      support = 0
+    }
+
+    # normalize assigned_name and check for kingdom-only Fungi (case-insensitive)
+    n_assigned_name = assigned_name
+    gsub(/^[ \t\r\n]+|[ \t\r\n]+$/, "", n_assigned_name)
+    if(tolower(n_assigned_name) == "fungi" && assigned_rank == "kingdom"){
+      # skip printing this query (drop fungi-only)
+      delete counts_taxid
+      kept_count = 0
+      cur_q = ""
+      return
+    }
+
+    # print header once
+    if(!header_printed++){
+      print "qseqid","n_kept","strategy","assigned_rank","assigned_taxid","assigned_name","support_count","max_pident","LCA_superkingdom","LCA_domain","LCA_kingdom","LCA_phylum","LCA_class","LCA_order","LCA_family","LCA_genus","LCA_species"
+    }
+
+    # fetch full lineage names for the (possibly rolled-up) assigned_taxid
+    delete LCA_name_by
+    if(assigned_taxid != "") lca_lineage_names(assigned_taxid)
+    dom = (("domain" in LCA_name_by) ? LCA_name_by["domain"] : (("superkingdom" in LCA_name_by) ? LCA_name_by["superkingdom"] : ""))
+    sk  = (("superkingdom" in LCA_name_by) ? LCA_name_by["superkingdom"] : dom)
+
+    printf "%s\t%d\t%s\t%s\t%s\t%s\t%d\t%.2f\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", \
+      cur_q, kept_count, "majority>=" MAJ_PCT "%", assigned_rank, assigned_taxid, assigned_name, support, maxp, \
+      sk, dom, LCA_name_by["kingdom"], LCA_name_by["phylum"], LCA_name_by["class"], \
+      LCA_name_by["order"], LCA_name_by["family"], LCA_name_by["genus"], LCA_name_by["species"]
+
+    delete counts_taxid
+    kept_count = 0
+    cur_q = ""
+  }
+
+  {
+    # input columns: q s bits pident taxid
+    q = $1; tid = $5 + 0; p = $4 + 0
+
+    # track max pident per query
+    if((q in max_pident) == 0 || p > max_pident[q]) max_pident[q] = p
+
+    if(cur_q == ""){
+      cur_q = q; kept_count = 0; delete counts_taxid
+    }
+    if(q != cur_q){
+      flush_query()
+      delete counts_taxid
+      kept_count = 0
+      cur_q = q
+    }
+    kept_count++
+    if(tid) counts_taxid[tid]++
+  }
+  END{ flush_query() }
+' all.min90.mapped.sorted.tsv > "$OUT_LCA"
+
+echo "### 6) Finalizing output"
+# If you are using the single-merged file approach:
+if [ -f "$OUT_LCA" ]; then
+    cp "$OUT_LCA" ribo0_lca_all.tsv
+    echo "Success: ribo0_lca_all.tsv created from $OUT_LCA"
+else
+    echo "ERROR: $OUT_LCA was not found."
+fi
+
+# Summary counts (updated for your specific columns)
+TOTAL_LINES=$(wc -l < ribo0_lca_all.tsv)
+echo "Total lines in final output: $TOTAL_LINES"
+

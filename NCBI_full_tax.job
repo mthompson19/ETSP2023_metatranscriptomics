@@ -1,0 +1,44 @@
+#!/bin/bash
+#SBATCH --job-name=28S_18S-fullltax_fungi
+#SBATCH -n 18
+#SBATCH -N 1
+#SBATCH --output 28S_18S-fulltax_fungi.out
+#SBATCH --error 28S_18S-fulltax_fungi.err
+#SBATCH -p defq-64core
+
+
+
+cd /work/mat19/NI-WB/28S/ncbi_dataset/data/
+
+input_file="cleaned_gcf_list.txt"
+output_file="taxonomy_output.tsv"
+
+# Write header
+echo -e "accession\tspecies\tlineage" > "$output_file"
+
+while IFS= read -r acc || [[ -n "$acc" ]]; do
+  echo "Processing $acc..."
+
+  # Get TaxID
+  taxid=$(esearch -db assembly -query "$acc" | esummary | xtract -pattern DocumentSummary -element Taxid)
+
+  if [[ -z "$taxid" ]]; then
+    echo -e "$acc\tNA\tNA" >> "$output_file"
+    echo "  ❌ No taxid found"
+    continue
+  fi
+
+  # Get Taxonomy
+  taxinfo=$(efetch -db taxonomy -id "$taxid" -format xml)
+  species=$(echo "$taxinfo" | xtract -pattern Taxon -element ScientificName)
+  lineage=$(echo "$taxinfo" | xtract -pattern Taxon -element Lineage)
+
+  if [[ -z "$species" || -z "$lineage" ]]; then
+    echo -e "$acc\tNA\tNA" >> "$output_file"
+    echo "  ⚠️ Taxonomy extraction failed"
+  else
+    echo -e "$acc\t$species\t$lineage" >> "$output_file"
+  fi
+
+  sleep 0.5
+done < "$input_file"
